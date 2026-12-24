@@ -1,0 +1,6 @@
+# Aufzeichnungen enthalten Gast- und Zahlungsdaten
+recordings/
+*.jsonl
+*.exe
+__pycache__/
+.DS_Store

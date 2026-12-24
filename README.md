@@ -29,6 +29,26 @@ Ohne `--single-amount` werden alle Bytes unverändert weitergeleitet. Mit der Op
 bleibt alles unverändert, was nicht eindeutig verstanden wird (kein HTTP, chunked,
 Menge 0, vorhandenes `SingleAmount`). TLS wird nicht entschlüsselt.
 
+## Als Windows-Dienst
+
+Nur mit der EXE. Zuerst einen festen Ordner wählen, zum Beispiel `C:\posxml-tap`, und ein
+laufendes `start.bat` beenden. Dann in einer PowerShell **als Administrator**:
+
+    .\posxml-tap.exe service install --route 0.0.0.0:9100=127.0.0.1:8097 --single-amount
+    .\posxml-tap.exe service uninstall
+
+`install` nimmt dieselben Optionen wie der normale Start, richtet den Dienst `posxml-tap`
+ein und startet ihn. Er startet danach mit Windows und nach einem Absturz von selbst neu.
+Zum Ändern der Optionen oder Aktualisieren der EXE: `uninstall`, dann wieder `install`.
+
+- Der Dienst läuft unter dem eigenen, eingeschränkten Konto `NT SERVICE\posxml-tap`. `install`
+  gibt diesem Konto Leserecht auf die EXE und Schreibrecht auf den Aufzeichnungsordner.
+- Ohne `--log-dir` liegen die Aufzeichnungen in `recordings` neben der EXE.
+- Meldungen des Dienstes stehen dort in `service-JJJJ-MM-TT.log` (gleiche Löschfrist).
+- Die Windows-Firewall wird nicht verändert. Für Kassen auf anderen Rechnern muss der Port
+  freigegeben sein; `install` zeigt den passenden Befehl an.
+- `uninstall` lässt die Aufzeichnungen liegen.
+
 ## Aufzeichnung
 
 Eine Datei pro Tag, eine JSON-Zeile pro Nachricht. `direction` ist `client->target`,

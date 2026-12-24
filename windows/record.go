@@ -58,7 +58,7 @@ func newRecorder(dir string, unmasked bool) (*recorder, error) {
 	return r, nil
 }
 
-var logName = regexp.MustCompile(`^posxml-(\d{4}-\d{2}-\d{2})\.jsonl$`)
+var logName = regexp.MustCompile(`^(?:posxml-(\d{4}-\d{2}-\d{2})\.jsonl|service-(\d{4}-\d{2}-\d{2})\.log)$`)
 
 // cleanup löscht sofort und danach stündlich eigene Tagesdateien, deren Datum mehr als
 // keepDays Tage zurückliegt.
@@ -71,7 +71,7 @@ func (r *recorder) cleanup(keepDays int) {
 		}
 		for _, e := range entries {
 			m := logName.FindStringSubmatch(e.Name())
-			if m == nil || m[1] >= oldest || !e.Type().IsRegular() {
+			if m == nil || m[1]+m[2] >= oldest || !e.Type().IsRegular() {
 				continue
 			}
 			if err := os.Remove(filepath.Join(r.dir, e.Name())); err != nil {

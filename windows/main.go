@@ -148,46 +148,91 @@ func pump(src, dst *net.TCPConn, c *conversation, dir int, rw *invoiceRewriter) 
 	}
 }
 
-func main() {
-	log.SetFlags(log.Ltime)
-	var rs routes
-	flag.Var(&rs, "route", "[BIND:]PORT=HOST:PORT, mehrfach möglich (BIND-Standard: 127.0.0.1)")
-	dir := flag.String("log-dir", "recordings", "Ordner für die Aufzeichnungen")
-	keepDays := flag.Uint("keep-days", 30, "Aufzeichnungen nach so vielen Tagen löschen (0 = nie)")
-	idle := flag.Float64("idle", 0.5, "Sekunden Stille, nach denen eine Nachricht als fertig gilt")
-	single := flag.Bool("single-amount", false,
+type config struct {
+	routes   routes
+	dir      string
+	keepDays uint
+	idle     float64
+	single   bool
+	unmasked bool
+}
+
+func parseConfig(args []string) config {
+	var c config
+	fs := flag.NewFlagSet("posxml-tap", flag.ExitOnError)
+	fs.Var(&c.routes, "route", "[BIND:]PORT=HOST:PORT, mehrfach möglich (BIND-Standard: 127.0.0.1)")
+	fs.StringVar(&c.dir, "log-dir", "", "Ordner für die Aufzeichnungen (Standard: recordings)")
+	fs.UintVar(&c.keepDays, "keep-days", 30, "Aufzeichnungen nach so vielen Tagen löschen (0 = nie)")
+	fs.Float64Var(&c.idle, "idle", 0.5, "Sekunden Stille, nach denen eine Nachricht als fertig gilt")
+	fs.BoolVar(&c.single, "single-amount", false,
 		"SingleAmount (= TotalAmount / Quantity) live in CloseInvoice einfügen")
-	unmasked := flag.Bool("unmasked", false,
+	fs.BoolVar(&c.unmasked, "unmasked", false,
 		"Kartendaten NICHT maskieren und Rohbytes als base64 mitschreiben (nur mit Testkarten!)")
-	flag.Parse()
-	if len(rs) == 0 || flag.NArg() > 0 || *keepDays > 99999 {
-		fmt.Fprintln(os.Stderr, "Beispiel: posxml-tap --route 0.0.0.0:9100=192.168.1.50:9100")
-		flag.Usage()
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `Aufruf:
+  posxml-tap --route 0.0.0.0:9100=192.168.1.50:9100 [Optionen]
+  posxml-tap service install --route ... [Optionen]   Windows-Dienst einrichten und starten
+  posxml-tap service uninstall                        Windows-Dienst beenden und entfernen
+
+Optionen:
+`)
+		fs.PrintDefaults()
+	}
+	fs.Parse(args)
+	if len(c.routes) == 0 || fs.NArg() > 0 || c.keepDays > 99999 {
+		fs.Usage()
 		os.Exit(2)
 	}
+	return c
+}
 
-	rec, err := newRecorder(*dir, *unmasked)
-	if err != nil {
-		log.Fatalf("Start fehlgeschlagen: %v", err)
+func main() {
+	log.SetFlags(log.Ltime)
+	if len(os.Args) > 1 && os.Args[1] == "service" {
+		if err := serviceCommand(os.Args[2:]); err != nil {
+			log.Fatalf("FEHLER: %v", err)
+		}
+		return
 	}
-	if *keepDays > 0 {
-		go rec.cleanup(int(*keepDays))
+	c := parseConfig(os.Args[1:])
+	if c.dir == "" {
+		c.dir = "recordings"
 	}
 	// Unter Windows deckt SIGTERM auch das Schliessen des Konsolenfensters ab.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if err := run(ctx, c, func() {}); err != nil {
+		log.Fatalf("Start fehlgeschlagen: %v", err)
+	}
+}
 
-	b := &broker{rec: rec, idle: time.Duration(*idle * float64(time.Second)), single: *single}
+// run arbeitet, bis ctx endet. ready wird aufgerufen, sobald alle Ports offen sind.
+func run(ctx context.Context, c config, ready func()) error {
 	var listeners []net.Listener
-	for _, r := range rs {
+	closeAll := func() {
+		for _, l := range listeners {
+			l.Close()
+		}
+	}
+	for _, r := range c.routes {
 		l, err := net.Listen("tcp", r.listen)
 		if err != nil {
-			log.Fatalf("Start fehlgeschlagen: %v", err)
+			closeAll()
+			return err
 		}
 		listeners = append(listeners, l)
 	}
+	rec, err := newRecorder(c.dir, c.unmasked)
+	if err != nil {
+		closeAll()
+		return err
+	}
+	if c.keepDays > 0 {
+		go rec.cleanup(int(c.keepDays))
+	}
+	b := &broker{rec: rec, idle: time.Duration(c.idle * float64(time.Second)), single: c.single}
 	for i, l := range listeners {
-		target := rs[i].target
+		target := c.routes[i].target
 		b.wg.Add(1)
 		go func() {
 			defer b.wg.Done()
@@ -208,14 +253,14 @@ func main() {
 				}()
 			}
 		}()
-		log.Printf("Lausche auf %s -> %s", rs[i].listen, target)
+		log.Printf("Lausche auf %s -> %s", c.routes[i].listen, target)
 	}
 
+	ready()
 	<-ctx.Done()
 	log.Print("Beende ...")
-	for _, l := range listeners {
-		l.Close()
-	}
+	closeAll()
 	b.wg.Wait()
 	rec.close()
+	return nil
 }

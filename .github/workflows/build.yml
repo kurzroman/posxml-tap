@@ -40,6 +40,12 @@ jobs:
           BROKER: ${{ github.workspace }}\windows\posxml-tap.exe
         run: python -m unittest -v
 
+      - name: Windows-Dienst testen
+        env:
+          BROKER: ${{ github.workspace }}\windows\posxml-tap.exe
+          SERVICE_TEST: "1"
+        run: python -m unittest -v test_windows_service
+
       - name: EXE bereitstellen
         uses: actions/upload-artifact@v7
         with:

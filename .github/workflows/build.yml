@@ -87,6 +87,11 @@ jobs:
           **Achtung:** In `start.bat` ist `--single-amount` eingeschaltet, `CloseInvoice` wird also
           live um `SingleAmount` ergänzt. Für rein transparenten Betrieb die Zeile `set OPTIONS=` leer lassen.
 
+          **Als Windows-Dienst:** EXE in einen festen Ordner legen, `start.bat` beenden, dann in einer
+          PowerShell als Administrator (entfernen mit `.\posxml-tap.exe service uninstall`):
+
+              .\posxml-tap.exe service install --route 0.0.0.0:9100=127.0.0.1:8097 --single-amount
+
           Aufzeichnungen enthalten Gastdaten und werden nach 30 Tagen gelöscht (`--keep-days`).
           Die EXE ist nicht signiert, Windows kann beim ersten Start warnen.
           NOTES

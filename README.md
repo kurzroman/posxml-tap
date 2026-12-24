@@ -21,6 +21,7 @@ Die Kasse muss danach den Port des Taps (hier 9100) ansprechen.
 | `--route [BIND:]PORT=HOST:PORT` | Lauschadresse und Ziel, mehrfach möglich. Ohne BIND nur lokal erreichbar. |
 | `--single-amount` | Fügt `SingleAmount` = `TotalAmount` / `Quantity` live in `POST .../CloseInvoice` ein. |
 | `--log-dir ORDNER` | Ordner der Aufzeichnungen, Standard `recordings` |
+| `--keep-days TAGE` | Löscht ältere Aufzeichnungen, Standard 30, `0` = nie |
 | `--idle SEK` | Stille, nach der eine Nachricht als fertig gilt, Standard 0.5 |
 | `--unmasked` | Kartendaten nicht maskieren, Rohbytes mitschreiben. Nur mit Testkarten! |
 
@@ -32,6 +33,9 @@ Menge 0, vorhandenes `SingleAmount`). TLS wird nicht entschlüsselt.
 
 Eine Datei pro Tag, eine JSON-Zeile pro Nachricht. `direction` ist `client->target`,
 `target->client` oder `broker->target` (geänderte Fassung, folgt auf ihr Original).
+
+Tagesdateien, deren Datum mehr als 30 Tage zurückliegt, werden beim Start und danach
+stündlich gelöscht (`--keep-days`). Andere Dateien im Ordner bleiben unberührt.
 
 Kartennummern, Track-Daten, CVV und PIN werden anhand bekannter Muster und Feldnamen
 maskiert. Namen, Zimmer und Beträge stehen im Klartext: Zugriff auf den Ordner beschränken.

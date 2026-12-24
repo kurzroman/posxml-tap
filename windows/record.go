@@ -58,6 +58,31 @@ func newRecorder(dir string, unmasked bool) (*recorder, error) {
 	return r, nil
 }
 
+var logName = regexp.MustCompile(`^posxml-(\d{4}-\d{2}-\d{2})\.jsonl$`)
+
+// cleanup löscht sofort und danach stündlich eigene Tagesdateien, deren Datum mehr als
+// keepDays Tage zurückliegt.
+func (r *recorder) cleanup(keepDays int) {
+	for ; ; time.Sleep(time.Hour) {
+		oldest := time.Now().AddDate(0, 0, -keepDays).Format("2006-01-02")
+		entries, err := os.ReadDir(r.dir)
+		if err != nil {
+			log.Printf("FEHLER beim Aufräumen: %v", err)
+		}
+		for _, e := range entries {
+			m := logName.FindStringSubmatch(e.Name())
+			if m == nil || m[1] >= oldest || !e.Type().IsRegular() {
+				continue
+			}
+			if err := os.Remove(filepath.Join(r.dir, e.Name())); err != nil {
+				log.Printf("FEHLER beim Löschen: %v", err) // z. B. noch geöffnet: nächster Versuch folgt
+			} else {
+				log.Printf("Alte Aufzeichnung gelöscht: %s", e.Name())
+			}
+		}
+	}
+}
+
 func (r *recorder) put(when time.Time, rec record, data []byte) {
 	r.mu.Lock()
 	r.queue = append(r.queue, item{when, rec, data})

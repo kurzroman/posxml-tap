@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 
 BROKER = ([os.environ["BROKER"]] if "BROKER" in os.environ
@@ -47,7 +48,10 @@ class BrokerTest(unittest.TestCase):
         self.addCleanup(self.proc.stdout.close)
         self.addCleanup(self.proc.wait)
         self.addCleanup(self.proc.kill)
-        self.assertIn("Lausche", self.proc.stdout.readline())
+        for line in self.proc.stdout:
+            if "Lausche" in line:
+                return
+        self.fail("Broker ist nicht gestartet")
 
     def connect(self):
         s = socket.create_connection(("127.0.0.1", self.port), timeout=10)
@@ -117,6 +121,30 @@ class BrokerTest(unittest.TestCase):
         time.sleep(0.1)
         data = [r for r in self.stop() if "text" in r]
         self.assertEqual([r["text"] for r in data], ["<A><PAN>411111******1111</PAN></A>"])
+
+    def make_logs(self):
+        def name(age):
+            return f"posxml-{date.today() - timedelta(days=age)}.jsonl"
+        keep = {name(0), name(29), name(30), "posxml-2020-01-01.jsonl.bak",
+                "notizen.txt", "x-posxml-2020-01-01.jsonl"}
+        old = {name(31), name(400)}
+        for n in keep | old:
+            Path(self.tmp.name, n).touch()
+        return keep, old
+
+    def logs_after_start(self, *extra):
+        self.start(*extra)
+        time.sleep(0.3)
+        self.stop()
+        return {p.name for p in Path(self.tmp.name).iterdir()}
+
+    def test_old_logs_are_deleted(self):
+        keep, _ = self.make_logs()
+        self.assertEqual(self.logs_after_start(), keep)
+
+    def test_keep_days_zero_keeps_everything(self):
+        keep, old = self.make_logs()
+        self.assertEqual(self.logs_after_start("--keep-days", "0"), keep | old)
 
     def test_target_down(self):
         self.start(target_port=free_port())

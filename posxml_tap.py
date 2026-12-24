@@ -21,7 +21,7 @@ import socket
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
@@ -92,6 +92,9 @@ def decode(data):
 
 # --- Aufzeichnung ---
 
+LOG_NAME = re.compile(r"posxml-(\d{4}-\d{2}-\d{2})\.jsonl")
+CLEANUP_INTERVAL = 3600
+
 def log(message):
     print(f"{datetime.now():%H:%M:%S} {message}", flush=True)
 
@@ -99,10 +102,11 @@ def log(message):
 class Recorder:
     """Schreibt JSON-Zeilen in einem eigenen Thread, damit die Platte nie den Verkehr bremst."""
 
-    def __init__(self, directory, unmasked=False):
+    def __init__(self, directory, unmasked=False, keep_days=0):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.unmasked = unmasked
+        self.keep_days = keep_days
         self.queue = queue.Queue()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
@@ -115,11 +119,38 @@ class Recorder:
         self.thread.join()
 
     def _run(self):
-        while (item := self.queue.get()) is not None:
+        next_cleanup = time.monotonic()
+        while True:
+            if time.monotonic() >= next_cleanup:
+                self._cleanup()
+                next_cleanup = time.monotonic() + CLEANUP_INTERVAL
+            try:
+                item = self.queue.get(timeout=max(0, next_cleanup - time.monotonic()))
+            except queue.Empty:
+                continue
+            if item is None:
+                return
             try:
                 self._write(*item)
             except Exception as exc:  # Aufzeichnungsfehler duerfen den Verkehr nicht stoeren
                 log(f"FEHLER beim Aufzeichnen: {exc!r}")
+
+    def _cleanup(self):
+        """Loescht eigene Tagesdateien, deren Datum mehr als keep_days Tage zurueckliegt."""
+        if not self.keep_days:
+            return
+        try:
+            oldest = (date.today() - timedelta(days=self.keep_days)).isoformat()
+            for path in self.directory.iterdir():
+                match = LOG_NAME.fullmatch(path.name)
+                if match and match[1] < oldest and path.is_file():
+                    try:
+                        path.unlink()
+                        log(f"Alte Aufzeichnung geloescht: {path.name}")
+                    except OSError as exc:  # z. B. noch geoeffnet: naechster Versuch folgt
+                        log(f"FEHLER beim Loeschen von {path.name}: {exc!r}")
+        except Exception as exc:
+            log(f"FEHLER beim Aufraeumen: {exc!r}")
 
     def _write(self, now, entry, data):
         when = datetime.fromtimestamp(entry.pop("time", now)).astimezone()
@@ -372,6 +403,12 @@ def parse_route(value):
         raise argparse.ArgumentTypeError(f"{value!r}: erwartet [BIND:]PORT=ZIELHOST:ZIELPORT")
 
 
+def parse_days(value):
+    if not re.fullmatch(r"[0-9]{1,5}", value):
+        raise argparse.ArgumentTypeError(f"{value!r}: erwartet 0 bis 99999 Tage")
+    return int(value)
+
+
 async def serve(args, recorder):
     stop = asyncio.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -397,6 +434,8 @@ def main():
                         metavar="[BIND:]PORT=HOST:PORT",
                         help="Lauschadresse und Ziel, mehrfach moeglich (BIND-Standard: 127.0.0.1)")
     parser.add_argument("--log-dir", default="recordings", help="Standard: recordings")
+    parser.add_argument("--keep-days", type=parse_days, default=30, metavar="TAGE",
+                        help="Aeltere Aufzeichnungen loeschen (Standard: 30, 0 = nie loeschen)")
     parser.add_argument("--idle", type=float, default=0.5, metavar="SEK",
                         help="Stille, nach der eine Nachricht als fertig gilt (Standard: 0.5)")
     parser.add_argument("--single-amount", action="store_true",
@@ -405,7 +444,7 @@ def main():
                         help="Kartendaten NICHT maskieren und Rohbytes als base64 mitschreiben "
                              "(nur mit Testkarten verwenden!)")
     args = parser.parse_args()
-    recorder = Recorder(args.log_dir, args.unmasked)
+    recorder = Recorder(args.log_dir, args.unmasked, args.keep_days)
     try:
         asyncio.run(serve(args, recorder))
     except KeyboardInterrupt:

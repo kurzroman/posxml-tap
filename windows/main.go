@@ -153,13 +153,14 @@ func main() {
 	var rs routes
 	flag.Var(&rs, "route", "[BIND:]PORT=HOST:PORT, mehrfach möglich (BIND-Standard: 127.0.0.1)")
 	dir := flag.String("log-dir", "recordings", "Ordner für die Aufzeichnungen")
+	keepDays := flag.Uint("keep-days", 30, "Aufzeichnungen nach so vielen Tagen löschen (0 = nie)")
 	idle := flag.Float64("idle", 0.5, "Sekunden Stille, nach denen eine Nachricht als fertig gilt")
 	single := flag.Bool("single-amount", false,
 		"SingleAmount (= TotalAmount / Quantity) live in CloseInvoice einfügen")
 	unmasked := flag.Bool("unmasked", false,
 		"Kartendaten NICHT maskieren und Rohbytes als base64 mitschreiben (nur mit Testkarten!)")
 	flag.Parse()
-	if len(rs) == 0 || flag.NArg() > 0 {
+	if len(rs) == 0 || flag.NArg() > 0 || *keepDays > 99999 {
 		fmt.Fprintln(os.Stderr, "Beispiel: posxml-tap --route 0.0.0.0:9100=192.168.1.50:9100")
 		flag.Usage()
 		os.Exit(2)
@@ -168,6 +169,9 @@ func main() {
 	rec, err := newRecorder(*dir, *unmasked)
 	if err != nil {
 		log.Fatalf("Start fehlgeschlagen: %v", err)
+	}
+	if *keepDays > 0 {
+		go rec.cleanup(int(*keepDays))
 	}
 	// Unter Windows deckt SIGTERM auch das Schliessen des Konsolenfensters ab.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

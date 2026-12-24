@@ -48,3 +48,41 @@ jobs:
             windows/posxml-tap.exe
             windows/start.bat
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: posxml-tap-windows
+          path: dist
+      - name: Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          zip "../posxml-tap-$TAG-windows-amd64.zip" posxml-tap.exe start.bat
+          mv posxml-tap.exe start.bat ..
+          cd ..
+          sha256sum posxml-tap.exe start.bat ./*.zip | sed 's# \./# #' > SHA256SUMS.txt
+          cat > notes.md <<'NOTES'
+          Windows 10 oder neuer, 64 Bit. Keine Installation nötig.
+
+          1. ZIP entpacken und in `start.bat` die Zeile `set ROUTE=` anpassen.
+          2. `start.bat` starten und in der Kasse den Port von posxml-tap eintragen.
+
+          **Achtung:** In `start.bat` ist `--single-amount` eingeschaltet, `CloseInvoice` wird also
+          live um `SingleAmount` ergänzt. Für rein transparenten Betrieb die Zeile `set OPTIONS=` leer lassen.
+
+          Aufzeichnungen enthalten Gastdaten und werden nach 30 Tagen gelöscht (`--keep-days`).
+          Die EXE ist nicht signiert, Windows kann beim ersten Start warnen.
+          NOTES
+          gh release create "$TAG" --verify-tag --title "posxml-tap $TAG" --notes-file notes.md \
+            "posxml-tap-$TAG-windows-amd64.zip" posxml-tap.exe SHA256SUMS.txt

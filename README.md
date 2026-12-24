@@ -42,6 +42,9 @@ maskiert. Namen, Zimmer und Beträge stehen im Klartext: Zugriff auf den Ordner 
 
 ## Bauen und testen
 
+GitHub Actions testet beide Fassungen bei jedem Push unter Windows und stellt die EXE
+samt `start.bat` im jeweiligen Lauf als Artefakt `posxml-tap-windows` bereit.
+
     cd windows
     GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o posxml-tap.exe .
 

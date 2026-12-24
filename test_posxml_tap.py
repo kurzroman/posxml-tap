@@ -17,6 +17,7 @@ from pathlib import Path
 
 BROKER = ([os.environ["BROKER"]] if "BROKER" in os.environ
           else [sys.executable, str(Path(__file__).with_name("posxml_tap.py"))])
+WINDOWS = sys.platform == "win32"
 
 
 def free_port():
@@ -44,7 +45,9 @@ class BrokerTest(unittest.TestCase):
         target_port = target_port or self.target.getsockname()[1]
         self.proc = subprocess.Popen(
             [*BROKER, "--route", f"{self.port}=127.0.0.1:{target_port}",
-             "--log-dir", self.tmp.name, *extra], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+             "--log-dir", self.tmp.name, *extra], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace",
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0)
         self.addCleanup(self.proc.stdout.close)
         self.addCleanup(self.proc.wait)
         self.addCleanup(self.proc.kill)
@@ -66,7 +69,7 @@ class BrokerTest(unittest.TestCase):
         return s
 
     def stop(self):
-        self.proc.send_signal(signal.SIGTERM)
+        self.proc.send_signal(signal.CTRL_BREAK_EVENT if WINDOWS else signal.SIGTERM)
         err = self.proc.stdout.read()
         self.assertEqual(self.proc.wait(10), 0)
         self.assertNotIn("Traceback", err)
@@ -151,7 +154,7 @@ class BrokerTest(unittest.TestCase):
         c = self.connect()
         try:
             self.assertEqual(c.recv(10), b"")
-        except ConnectionResetError:
+        except ConnectionError:
             pass
         self.assertEqual([r["event"] for r in self.stop()], ["connect_failed"])
 

@@ -1,0 +1,50 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: windows/go.mod
+          cache: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Go-Code prüfen
+        working-directory: windows
+        run: go vet .
+
+      - name: EXE bauen
+        working-directory: windows
+        env:
+          CGO_ENABLED: "0"
+          GOARCH: amd64
+        run: go build -trimpath -o posxml-tap.exe .
+
+      - name: Python-Fassung testen
+        run: python -m unittest -v
+
+      - name: EXE testen
+        env:
+          BROKER: ${{ github.workspace }}\windows\posxml-tap.exe
+        run: python -m unittest -v
+
+      - name: EXE bereitstellen
+        uses: actions/upload-artifact@v7
+        with:
+          name: posxml-tap-windows
+          path: |
+            windows/posxml-tap.exe
+            windows/start.bat
+          if-no-files-found: error

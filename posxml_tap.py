@@ -411,11 +411,12 @@ def parse_days(value):
 
 async def serve(args, recorder):
     stop = asyncio.Event()
-    for sig in (signal.SIGINT, signal.SIGTERM):
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, getattr(signal, "SIGBREAK", signal.SIGTERM)):
         try:
-            asyncio.get_running_loop().add_signal_handler(sig, stop.set)
-        except NotImplementedError:  # Windows: Strg+C loest KeyboardInterrupt aus
-            pass
+            loop.add_signal_handler(sig, stop.set)
+        except NotImplementedError:  # Windows (Strg+C, Strg+Pause)
+            signal.signal(sig, lambda *_: loop.call_soon_threadsafe(stop.set))
     servers = []
     for (bind, port), target in args.route:
         def accept(r, w, target=target):
